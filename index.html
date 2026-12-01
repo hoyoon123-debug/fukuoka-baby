@@ -1372,6 +1372,7 @@ body.toolmode header .row,body.toolmode #q,body.toolmode .bar,body.toolmode .not
 .mcr input{font-size:16px;padding:9px 12px;border-radius:10px;border:0;background:var(--fill);color:var(--ink);min-height:42px}
 .mcr.gone input{text-decoration:line-through;opacity:.45}.mcr.gone .x{color:var(--sea)}
 .mcr.gone .x::after{content:" 되살리기";font-size:12px}
+.mrow .amt s{display:block;font-size:11px;text-decoration:line-through}
 .mcnew{grid-template-columns:minmax(0,1fr) auto;margin-top:4px}
 </style>
 
@@ -3221,8 +3222,12 @@ function mdLabel(iso){const d=new Date(iso+"T00:00"),i=plan.days.findIndex(x=>x.
 function prevAmt(){const y=parseInt(($("mY").value||"").replace(/\D/g,""),10);$("mPrev").textContent=y>0?`≈ ${won(y).toLocaleString()}원 (100엔 = ${(krwRate()*100).toFixed(0)}원)`:""}
 function renderMoney(){fxLoad();
   const M=plan.money&&typeof plan.money==="object"?plan.money:(plan.money={rate:0,items:[]});if(!Array.isArray(M.items))M.items=[];const I=M.items;
-  const tot=I.reduce((a,x)=>a+x.y,0),cash=I.filter(x=>x.pay!=="card").reduce((a,x)=>a+x.y,0);
-  $("mTot").innerHTML=`<div class="meta">💴 여행 경비 합계</div><div class="big">${tot.toLocaleString()}엔</div><div>≈ ${won(tot).toLocaleString()}원</div><div class="meta">현금 ${cash.toLocaleString()}엔 · 카드 ${(tot-cash).toLocaleString()}엔</div>`;
+  // 🧾 면세(사후 환급): 같은 날·같은 가게(메모) 세전 5,000엔(세포함 5,500엔) 미만이면 ⚠ · 합계는 환급 받은 뒤 실제 쓴 돈 기준
+  const T=I.filter(x=>x.tf),grp={},low={};T.forEach(x=>{const k=x.d+"|"+(x.m||"").trim();(grp[k]=grp[k]||[]).push(x)});
+  Object.values(grp).forEach(g=>{if(g.reduce((a,x)=>a+x.y,0)<5500)g.forEach(x=>low[x.id]=1)});
+  const rf=x=>x.tf&&!low[x.id]?Math.floor(x.y*10/110):0,net=x=>x.y-rf(x);
+  const paid=I.reduce((a,x)=>a+x.y,0),refund=I.reduce((a,x)=>a+rf(x),0),tot=paid-refund,cash=I.filter(x=>x.pay!=="card").reduce((a,x)=>a+x.y,0);
+  $("mTot").innerHTML=`<div class="meta">💴 여행 경비 합계${refund?" (면세 환급 후)":""}</div><div class="big">${tot.toLocaleString()}엔</div><div>≈ ${won(tot).toLocaleString()}원</div>${refund?`<div class="meta">결제 ${paid.toLocaleString()}엔 − 🧾 환급 예상 ${refund.toLocaleString()}엔</div>`:""}<div class="meta">결제: 현금 ${cash.toLocaleString()}엔 · 카드 ${(paid-cash).toLocaleString()}엔</div>`;
   if(!(mCat in MCATS))mCat=mcList()[0][0];
   $("mCats").innerHTML=mcList().map(([k,v])=>`<button type="button" data-mcat="${k}" aria-pressed="${k===mCat}">${esc(v)}</button>`).join("")+`<button type="button" class="mcedit" data-mcman="1" aria-label="항목 만들기·바꾸기">✎ 항목</button>`;
   if(!$("mDate").value)$("mDate").value=jstISO();
@@ -3231,20 +3236,17 @@ function renderMoney(){fxLoad();
   $("mRate").textContent=M.rate>0?"직접 넣은 환율로 계산해요 · 칸을 비우면 자동 환율로 돌아가요":fxAuto?`자동 환율 (${new Date(fxAuto.at).toLocaleDateString("ko-KR")} 기준) · 카드는 실제 청구 금액이 조금 달라요`:"환율을 아직 못 받아서 100엔 = 930원으로 계산하고 있어요";
   prevAmt();
   requestAnimationFrame(()=>{const f=$("mForm");if(f&&f.offsetHeight){$("moneywrap").style.setProperty("--mdock",(f.offsetHeight+16)+"px");document.body.style.setProperty("--tdock",(f.offsetHeight+12)+"px")}});
-  // 🧾 면세(사후 환급): 같은 날·같은 가게(메모) 세전 5,000엔(세포함 5,500엔) 미만이면 ⚠
-  const T=I.filter(x=>x.tf),grp={},low={};T.forEach(x=>{const k=x.d+"|"+(x.m||"").trim();(grp[k]=grp[k]||[]).push(x)});
-  Object.values(grp).forEach(g=>{if(g.reduce((a,x)=>a+x.y,0)<5500)g.forEach(x=>low[x.id]=1)});
-  const tsum=T.reduce((a,x)=>a+x.y,0),refund=Math.floor(T.filter(x=>!low[x.id]).reduce((a,x)=>a+x.y,0)*10/110);
+  const tsum=T.reduce((a,x)=>a+x.y,0);
   const tfH=T.length?`<div class="msum tfsum"><div><b>🧾 면세(사후 환급) 대상 ${T.length}건 · ${tsum.toLocaleString()}엔</b></div>
-    <div>예상 환급 약 <b>${refund.toLocaleString()}엔</b> (≈ ${won(refund).toLocaleString()}원 · 소비세 10% 기준, 수수료·식품 8%는 미반영)</div>
+    <div>예상 환급 약 <b>${refund.toLocaleString()}엔</b> (≈ ${won(refund).toLocaleString()}원 · 소비세 10% 기준, 수수료·식품 8%는 미반영) · 위 합계·항목별·날짜별 금액은 이 환급을 뺀 금액이에요</div>
     ${Object.keys(low).length?`<div class="warn">⚠ 표시: 같은 날 같은 가게(메모 기준) 합계가 세포함 5,500엔(세전 5,000엔) 미만이라 환급 대상이 아닐 수 있어요</div>`:""}
     <div class="meta">출국 날 <b>짐 맡기기 전</b> 공항 세관 키오스크에서 여권 스캔 → 확인 후 등록한 방법으로 환급 · 구매 90일 안 · 소모품(화장품·식품·약) 개봉·사용 금지 · 영수증 보관</div></div>`:"";
-  const bc={};I.forEach(x=>{bc[x.c]=(bc[x.c]||0)+x.y});const mx=Math.max(1,...Object.values(bc));
+  const bc={};I.forEach(x=>{bc[x.c]=(bc[x.c]||0)+net(x)});const mx=Math.max(1,...Object.values(bc));
   $("mSum").innerHTML=tfH+(I.length?`<div class="msum">${Object.entries(bc).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="r"><span>${esc(MCATS[k])}</span><i style="width:${Math.max(4,Math.round(v/mx*100))}%"></i><b>${v.toLocaleString()}엔</b></div>`).join("")}</div>`:"");
   const by={};I.forEach(x=>{(by[x.d||""]=by[x.d||""]||[]).push(x)});
-  $("mList").innerHTML=I.length?Object.keys(by).sort().reverse().map(k=>{const L=by[k],s=L.reduce((a,x)=>a+x.y,0);
+  $("mList").innerHTML=I.length?Object.keys(by).sort().reverse().map(k=>{const L=by[k],s=L.reduce((a,x)=>a+net(x),0);
     return `<div class="mday"><span>${k?mdLabel(k):"날짜 없음"}</span><span>${s.toLocaleString()}엔 · ${won(s).toLocaleString()}원</span></div><div class="mlist">${L.slice().reverse().map(x=>{const [ic,nm]=mcParts(x.c);
-      return `<div class="mrow"><div class="t" data-medit="${esc(x.id)}" role="button" tabindex="0" title="눌러서 고치기"><div>${ic} ${esc(x.m||nm)} <span class="medit">✎</span></div><div class="meta">${x.pay==="card"?"💳 카드":"💴 현금"}${x.tf?` · <span class="tfb">🧾 면세${low[x.id]?" ⚠":""}</span>`:""}${x.by?` · ${esc(x.by)}`:""}</div></div><div class="amt" data-medit="${esc(x.id)}" role="button">${x.y.toLocaleString()}엔<div class="meta">${won(x.y).toLocaleString()}원</div></div><button type="button" class="x tfx${x.tf?" on":""}" data-mtf="${esc(x.id)}" aria-pressed="${!!x.tf}" aria-label="면세 표시">🧾</button><button type="button" class="x" data-mdel="${esc(x.id)}" aria-label="지우기">✕</button></div>`}).join("")}</div>`}).join("")
+      return `<div class="mrow"><div class="t" data-medit="${esc(x.id)}" role="button" tabindex="0" title="눌러서 고치기"><div>${ic} ${esc(x.m||nm)} <span class="medit">✎</span></div><div class="meta">${x.pay==="card"?"💳 카드":"💴 현금"}${x.tf?` · <span class="tfb">🧾 면세${low[x.id]?" ⚠":""}</span>`:""}${x.by?` · ${esc(x.by)}`:""}</div></div><div class="amt" data-medit="${esc(x.id)}" role="button">${rf(x)?`<s class="meta">${x.y.toLocaleString()}엔</s>${net(x).toLocaleString()}엔<div class="meta">환급 후 · ${won(net(x)).toLocaleString()}원</div>`:`${x.y.toLocaleString()}엔<div class="meta">${won(x.y).toLocaleString()}원</div>`}</div><button type="button" class="x tfx${x.tf?" on":""}" data-mtf="${esc(x.id)}" aria-pressed="${!!x.tf}" aria-label="면세 표시">🧾</button><button type="button" class="x" data-mdel="${esc(x.id)}" aria-label="지우기">✕</button></div>`}).join("")}</div>`}).join("")
     :`<div class="empty" style="padding:24px 0">아직 기록이 없어요. 금액을 넣고 <b>기록</b>을 눌러 보세요.</div>`;
 }
 $("mY").addEventListener("input",e=>{const v=e.target.value.replace(/[^\d]/g,"");const n=v?(+v).toLocaleString():"";if(e.target.value!==n)e.target.value=n;prevAmt()});
