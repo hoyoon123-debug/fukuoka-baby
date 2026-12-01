@@ -1366,6 +1366,13 @@ body.toolmode header .row,body.toolmode #q,body.toolmode .bar,body.toolmode .not
 .meform .mpay{display:flex;gap:6px}
 .meform .metf{border:0;border-radius:12px;padding:10px 12px;background:var(--fill);color:var(--ink);font:inherit;font-size:15px;min-height:44px;text-align:left}
 .meform .metf[aria-pressed="true"]::after{content:" ✓"}
+.mcats .mcedit{border:1px dashed var(--line)!important;background:transparent!important;color:var(--sea)!important}
+.mcrows{display:grid;gap:6px}
+.mcr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center}
+.mcr input{font-size:16px;padding:9px 12px;border-radius:10px;border:0;background:var(--fill);color:var(--ink);min-height:42px}
+.mcr.gone input{text-decoration:line-through;opacity:.45}.mcr.gone .x{color:var(--sea)}
+.mcr.gone .x::after{content:" 되살리기";font-size:12px}
+.mcnew{grid-template-columns:minmax(0,1fr) auto;margin-top:4px}
 </style>
 
 <header>
@@ -1797,8 +1804,13 @@ const HHMM=/^([01]\d|2[0-3]):[0-5]\d$/;
 // 그래서 두 폰의 앱 버전이 잠깐 달라도 예전 버전이 저장하면서 새 항목을 날리지 않아요.
 const K_TOP=["days","custom","hotels","trip","baby","flights","prefs","prep","money","hold","updatedAt"],K_DAY=["id","date","start","startName","end","endName","stops","endMode","t0","feed0"],
   K_STOP=["id","memo","done","mode","stay","fix","ta","td"],K_HOTEL=["id","name","lat","lng","addr","addrJa"],K_BABY=["napA","napB","feed","buf"],
-  K_FL=["no","date","dep","arr","memo","buf"],K_PREF=["gmode"],K_TRIP=["from","to"],K_PREP=["id","t","c"],K_MONEY=["rate","items"],K_MI=["id","d","y","c","m","pay","tf"];
-const MCATS={food:"🍜 식사",cafe:"☕ 카페·간식",shop:"🛍 쇼핑",baby:"👶 아기용품",move:"🚇 교통·택시",ticket:"🎟 입장료",stay:"🏨 숙소",etc:"🧾 기타"};
+  K_FL=["no","date","dep","arr","memo","buf"],K_PREF=["gmode"],K_TRIP=["from","to"],K_PREP=["id","t","c"],K_MONEY=["rate","items","cats"],K_MI=["id","d","y","c","m","pay","tf"];
+const MCATS_DEF={food:"🍜 식사",cafe:"☕ 카페·간식",shop:"🛍 쇼핑",baby:"👶 아기용품",move:"🚇 교통·택시",ticket:"🎟 입장료",stay:"🏨 숙소",sample:"📦 샘플비",etc:"🧾 기타"};
+// 경비 항목: 직접 만들기·이름 바꾸기·지우기 (plan.money.cats = [[키,이름],...] · 없으면 기본 항목)
+function mcList(){const c=typeof plan!=="undefined"&&plan&&plan.money&&Array.isArray(plan.money.cats)&&plan.money.cats.length?plan.money.cats:Object.entries(MCATS_DEF);return c}
+const MCATS=new Proxy({},{get:(t,k)=>{const f=mcList().find(x=>x[0]===k);return f?f[1]:(typeof k==="string"&&k?"🧾 기타":undefined)},has:(t,k)=>mcList().some(x=>x[0]===k),
+  ownKeys:()=>mcList().map(x=>x[0]),getOwnPropertyDescriptor:(t,k)=>{const f=mcList().find(x=>x[0]===k);return f?{value:f[1],enumerable:true,configurable:true}:undefined}});
+function mcParts(k){const l=MCATS[k]||"🧾 기타",m=l.match(/^(\S+)\s+(.+)$/);return m&&!/[가-힣A-Za-z0-9]/.test(m[1])?[m[1],m[2]]:["•",l]}
 function keepExtra(o,known){const r={};if(o&&typeof o==="object"&&!Array.isArray(o))for(const k of Object.keys(o)){if(!known.includes(k)&&k[0]!=="_"&&o[k]!==undefined)r[k]=o[k]}return r}
 function fixPlan(p){
   if(!p||!Array.isArray(p.days)||!p.days.length)return null;
@@ -1824,8 +1836,10 @@ function fixPlan(p){
   // 준비물 체크리스트 · 경비 (가족과 같이 보기로 같이 저장돼요)
   p.prep=(Array.isArray(p.prep)?p.prep:[]).filter(x=>x&&x.id&&x.t).slice(0,300).map(x=>({...keepExtra(x,K_PREP),id:String(x.id),t:String(x.t).slice(0,60),...(x.c?{c:true}:{})}));
   const mo=p.money&&typeof p.money==="object"?p.money:{};
-  p.money={...keepExtra(mo,K_MONEY),rate:+mo.rate>0&&+mo.rate<100?+mo.rate:0,items:(Array.isArray(mo.items)?mo.items:[]).filter(x=>x&&x.id&&+x.y>0).slice(0,2000)
-    .map(x=>({...keepExtra(x,K_MI),id:String(x.id),d:ISO.test(x.d||"")?x.d:"",y:Math.min(99999999,Math.round(+x.y)),c:MCATS[x.c]?x.c:"etc",m:String(x.m||"").slice(0,60),...(x.pay==="card"?{pay:"card"}:{}),...(x.tf?{tf:true}:{})}))};
+  const mcs=(Array.isArray(mo.cats)?mo.cats:[]).filter(x=>Array.isArray(x)&&/^[a-z0-9_]{1,24}$/.test(x[0])&&String(x[1]||"").trim()).slice(0,40).map(x=>[x[0],String(x[1]).trim().slice(0,24)]);
+  const ckeys=new Set((mcs.length?mcs:Object.entries(MCATS_DEF)).map(x=>x[0]));
+  p.money={...keepExtra(mo,K_MONEY),...(mcs.length?{cats:mcs}:{}),rate:+mo.rate>0&&+mo.rate<100?+mo.rate:0,items:(Array.isArray(mo.items)?mo.items:[]).filter(x=>x&&x.id&&+x.y>0).slice(0,2000)
+    .map(x=>({...keepExtra(x,K_MI),id:String(x.id),d:ISO.test(x.d||"")?x.d:"",y:Math.min(99999999,Math.round(+x.y)),c:ckeys.has(x.c)||/^[a-z0-9_]{1,24}$/.test(x.c||"")?x.c:"etc",m:String(x.m||"").slice(0,60),...(x.pay==="card"?{pay:"card"}:{}),...(x.tf?{tf:true}:{})}))};
   return {...top,days:p.days,custom:p.custom,hotels:p.hotels,trip:p.trip,baby:p.baby,flights:p.flights,prefs:p.prefs,prep:p.prep,money:p.money,hold:p.hold};
 }
 function addCustom(c){if(!plan.custom)plan.custom=[];const o=plan.custom.find(x=>x.id===c.id);if(o)o.saved=true;else plan.custom.push(Object.assign({},c,{saved:true}));regCustom([c])}
@@ -3209,7 +3223,8 @@ function renderMoney(){fxLoad();
   const M=plan.money&&typeof plan.money==="object"?plan.money:(plan.money={rate:0,items:[]});if(!Array.isArray(M.items))M.items=[];const I=M.items;
   const tot=I.reduce((a,x)=>a+x.y,0),cash=I.filter(x=>x.pay!=="card").reduce((a,x)=>a+x.y,0);
   $("mTot").innerHTML=`<div class="meta">💴 여행 경비 합계</div><div class="big">${tot.toLocaleString()}엔</div><div>≈ ${won(tot).toLocaleString()}원</div><div class="meta">현금 ${cash.toLocaleString()}엔 · 카드 ${(tot-cash).toLocaleString()}엔</div>`;
-  $("mCats").innerHTML=Object.entries(MCATS).map(([k,v])=>`<button type="button" data-mcat="${k}" aria-pressed="${k===mCat}">${v}</button>`).join("");
+  if(!(mCat in MCATS))mCat=mcList()[0][0];
+  $("mCats").innerHTML=mcList().map(([k,v])=>`<button type="button" data-mcat="${k}" aria-pressed="${k===mCat}">${esc(v)}</button>`).join("")+`<button type="button" class="mcedit" data-mcman="1" aria-label="항목 만들기·바꾸기">✎ 항목</button>`;
   if(!$("mDate").value)$("mDate").value=jstISO();
   if(document.activeElement!==$("mRateIn"))$("mRateIn").value=M.rate>0?String(+(M.rate*100).toFixed(1)):"";
   $("mRateIn").placeholder=String(Math.round(krwRate()*100));
@@ -3225,15 +3240,15 @@ function renderMoney(){fxLoad();
     ${Object.keys(low).length?`<div class="warn">⚠ 표시: 같은 날 같은 가게(메모 기준) 합계가 세포함 5,500엔(세전 5,000엔) 미만이라 환급 대상이 아닐 수 있어요</div>`:""}
     <div class="meta">출국 날 <b>짐 맡기기 전</b> 공항 세관 키오스크에서 여권 스캔 → 확인 후 등록한 방법으로 환급 · 구매 90일 안 · 소모품(화장품·식품·약) 개봉·사용 금지 · 영수증 보관</div></div>`:"";
   const bc={};I.forEach(x=>{bc[x.c]=(bc[x.c]||0)+x.y});const mx=Math.max(1,...Object.values(bc));
-  $("mSum").innerHTML=tfH+(I.length?`<div class="msum">${Object.entries(bc).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="r"><span>${MCATS[k]}</span><i style="width:${Math.max(4,Math.round(v/mx*100))}%"></i><b>${v.toLocaleString()}엔</b></div>`).join("")}</div>`:"");
+  $("mSum").innerHTML=tfH+(I.length?`<div class="msum">${Object.entries(bc).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="r"><span>${esc(MCATS[k])}</span><i style="width:${Math.max(4,Math.round(v/mx*100))}%"></i><b>${v.toLocaleString()}엔</b></div>`).join("")}</div>`:"");
   const by={};I.forEach(x=>{(by[x.d||""]=by[x.d||""]||[]).push(x)});
   $("mList").innerHTML=I.length?Object.keys(by).sort().reverse().map(k=>{const L=by[k],s=L.reduce((a,x)=>a+x.y,0);
-    return `<div class="mday"><span>${k?mdLabel(k):"날짜 없음"}</span><span>${s.toLocaleString()}엔 · ${won(s).toLocaleString()}원</span></div><div class="mlist">${L.slice().reverse().map(x=>{const [ic,nm]=MCATS[x.c].split(" ");
+    return `<div class="mday"><span>${k?mdLabel(k):"날짜 없음"}</span><span>${s.toLocaleString()}엔 · ${won(s).toLocaleString()}원</span></div><div class="mlist">${L.slice().reverse().map(x=>{const [ic,nm]=mcParts(x.c);
       return `<div class="mrow"><div class="t" data-medit="${esc(x.id)}" role="button" tabindex="0" title="눌러서 고치기"><div>${ic} ${esc(x.m||nm)} <span class="medit">✎</span></div><div class="meta">${x.pay==="card"?"💳 카드":"💴 현금"}${x.tf?` · <span class="tfb">🧾 면세${low[x.id]?" ⚠":""}</span>`:""}${x.by?` · ${esc(x.by)}`:""}</div></div><div class="amt" data-medit="${esc(x.id)}" role="button">${x.y.toLocaleString()}엔<div class="meta">${won(x.y).toLocaleString()}원</div></div><button type="button" class="x tfx${x.tf?" on":""}" data-mtf="${esc(x.id)}" aria-pressed="${!!x.tf}" aria-label="면세 표시">🧾</button><button type="button" class="x" data-mdel="${esc(x.id)}" aria-label="지우기">✕</button></div>`}).join("")}</div>`}).join("")
     :`<div class="empty" style="padding:24px 0">아직 기록이 없어요. 금액을 넣고 <b>기록</b>을 눌러 보세요.</div>`;
 }
 $("mY").addEventListener("input",e=>{const v=e.target.value.replace(/[^\d]/g,"");const n=v?(+v).toLocaleString():"";if(e.target.value!==n)e.target.value=n;prevAmt()});
-$("mCats").addEventListener("click",e=>{const b=e.target.closest("[data-mcat]");if(!b)return;mCat=b.dataset.mcat;$("mCats").querySelectorAll("[data-mcat]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)))});
+$("mCats").addEventListener("click",e=>{if(e.target.closest("[data-mcman]")){openMcMan();return}const b=e.target.closest("[data-mcat]");if(!b)return;mCat=b.dataset.mcat;$("mCats").querySelectorAll("[data-mcat]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)))});
 $("mForm").addEventListener("submit",e=>{e.preventDefault();
   const y=parseInt(($("mY").value||"").replace(/\D/g,""),10);if(!(y>0)){toast("금액(엔)을 넣어 주세요");$("mY").focus();return}
   const M=plan.money||(plan.money={rate:0,items:[]}),f=famCfg();
@@ -3249,10 +3264,31 @@ $("mTf").addEventListener("click",()=>{const b=$("mTf"),on=b.getAttribute("aria-
 $("mMemo").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing){e.preventDefault();$("mForm").requestSubmit()}});
 $("mRateIn").addEventListener("change",e=>{const v=parseFloat(String(e.target.value).replace(/,/g,""));const M=plan.money||(plan.money={rate:0,items:[]});
   M.rate=v>100&&v<5000?v/100:0;if(String(e.target.value).trim()&&!M.rate)toast("100엔당 원화로 넣어 주세요 (예: 930)");saveSoon();renderMoney()});
+// ✎ 항목 관리: 새로 만들기 · 이름 바꾸기 · 지우기 (지운 항목의 기록은 '기타'로)
+function openMcMan(){const L=mcList(),n=k=>(plan.money.items||[]).filter(x=>x.c===k).length;
+  ioSheet(`<h3 style="margin:0 0 4px">✎ 경비 항목</h3><div class="meta" style="margin-bottom:8px">이름을 바꾸거나 지울 수 있어요. 앞에 이모지를 넣으면 아이콘으로 보여요 (예: 📦 샘플비)</div>
+   <form id="mcForm" class="meform"><div id="mcRows" class="mcrows">${L.map(([k,v])=>`<div class="mcr" data-k="${k}"><input value="${esc(v)}" maxlength="24" aria-label="항목 이름"><span class="meta">${n(k)}건</span><button type="button" class="x" data-mcdel="${k}" aria-label="지우기">✕</button></div>`).join("")}</div>
+   <div class="mcr mcnew"><input id="mcNew" maxlength="24" placeholder="새 항목 (예: 📦 샘플비)"><button type="button" class="btn" data-mcadd="1">＋ 추가</button></div>
+   <button class="btn primary" type="submit" style="width:100%">저장</button><button class="btn" type="button" data-mcreset="1" style="width:100%">기본 항목으로 되돌리기</button></form>`)}
+$("iosheetIn").addEventListener("click",e=>{
+  const d=e.target.closest("[data-mcdel]");if(d){const r=d.closest(".mcr");if(!r.classList.contains("gone")&&$("mcRows").querySelectorAll(".mcr:not(.gone)").length<=1){toast("항목은 1개 이상 있어야 해요");return}r.classList.toggle("gone");return}
+  if(e.target.closest("[data-mcadd]")){const v=$("mcNew").value.trim();if(!v){$("mcNew").focus();return}
+    const r=document.createElement("div");r.className="mcr";r.dataset.k="c"+Date.now().toString(36);r.innerHTML=`<input value="${esc(v)}" maxlength="24" aria-label="항목 이름"><span class="meta">새 항목</span><button type="button" class="x" data-mcdel="${r.dataset.k}" aria-label="지우기">✕</button>`;
+    $("mcRows").appendChild(r);$("mcNew").value="";return}
+  if(e.target.closest("[data-mcreset]")){const M=plan.money,old=JSON.stringify(M.cats||null);delete M.cats;M.items.forEach(x=>{if(!(x.c in MCATS))x.c="etc"});$("iosheet").hidden=true;saveSoon();renderMoney();toast("기본 항목으로 되돌렸어요")}});
+$("iosheetIn").addEventListener("submit",e=>{if(e.target.id!=="mcForm")return;e.preventDefault();
+  const M=plan.money,before=JSON.stringify({c:M.cats||null,i:M.items.map(x=>[x.id,x.c])});
+  const keep=[...$("mcRows").querySelectorAll(".mcr")].filter(r=>!r.classList.contains("gone")).map(r=>[r.dataset.k,r.querySelector("input").value.trim()||"이름 없음"]);
+  if(!keep.length){toast("항목은 1개 이상 있어야 해요");return}
+  const v=$("mcNew").value.trim();if(v)keep.push(["c"+Date.now().toString(36),v]);
+  const ks=new Set(keep.map(x=>x[0])),fb=ks.has("etc")?"etc":keep[keep.length-1][0];let moved=0;
+  M.items.forEach(x=>{if(!ks.has(x.c)){x.c=fb;moved++}});M.cats=keep;if(!ks.has(mCat))mCat=keep[0][0];
+  $("iosheet").hidden=true;saveSoon();renderMoney();
+  toast(moved?`항목을 저장했어요 · 지운 항목의 기록 ${moved}건은 '${keep.find(x=>x[0]===fb)[1]}'(으)로 옮겼어요`:"항목을 저장했어요",{label:"되돌리기",fn:()=>{const o=JSON.parse(before);if(o.c)M.cats=o.c;else delete M.cats;const m=new Map(o.i);M.items.forEach(x=>{if(m.has(x.id))x.c=m.get(x.id)});saveSoon();renderMoney()}})});
 // ✎ 기록 고치기: 항목(분류)·금액·메모·날짜·현금/카드
 function openMEdit(id){const x=((plan.money||{}).items||[]).find(y=>y.id===id);if(!x)return;
   ioSheet(`<h3 style="margin:0 0 8px">✎ 경비 고치기</h3><form id="meForm" data-id="${esc(id)}" class="meform">
-    <div class="mcats" id="meCats">${Object.entries(MCATS).map(([k,v])=>`<button type="button" data-mecat="${k}" aria-pressed="${k===x.c}">${v}</button>`).join("")}</div>
+    <div class="mcats" id="meCats">${mcList().map(([k,v])=>`<button type="button" data-mecat="${k}" aria-pressed="${k===x.c}">${esc(v)}</button>`).join("")}</div>
     <label>금액 (엔)<input id="meY" inputmode="numeric" autocomplete="off" value="${x.y.toLocaleString()}"></label>
     <label>메모 (가게·물건)<input id="meM" maxlength="60" value="${esc(x.m||"")}" placeholder="예: 캐널시티 기저귀"></label>
     <div class="merow"><label>날짜<input type="date" id="meD" value="${esc(x.d||"")}"></label>
@@ -3267,7 +3303,7 @@ $("iosheetIn").addEventListener("submit",e=>{if(e.target.id!=="meForm")return;e.
   const I=(plan.money||{}).items||[],x=I.find(y=>y.id===e.target.dataset.id);if(!x)return;
   const y=parseInt(($("meY").value||"").replace(/\D/g,""),10);if(!(y>0)){toast("금액(엔)을 넣어 주세요");$("meY").focus();return}
   const old=JSON.stringify(x),c=($("meCats").querySelector('[aria-pressed="true"]')||{}).dataset;
-  x.y=y;x.m=$("meM").value.trim().slice(0,60);if(!x.m)delete x.m;if(c&&MCATS[c.mecat])x.c=c.mecat;if(ISO.test($("meD").value))x.d=$("meD").value;
+  x.y=y;x.m=$("meM").value.trim().slice(0,60);if(!x.m)delete x.m;if(c&&(c.mecat in MCATS))x.c=c.mecat;if(ISO.test($("meD").value))x.d=$("meD").value;
   if($("mePay").querySelector('[data-mepay="card"]').getAttribute("aria-pressed")==="true")x.pay="card";else delete x.pay;
   if($("meTf").getAttribute("aria-pressed")==="true")x.tf=true;else delete x.tf;
   $("iosheet").hidden=true;saveSoon();renderMoney();
