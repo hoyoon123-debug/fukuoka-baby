@@ -1385,6 +1385,7 @@ body.toolmode header .row,body.toolmode #q,body.toolmode .bar,body.toolmode .not
 .nmodes{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .nmodes button{border:0;border-radius:12px;padding:10px;background:var(--fill);color:var(--ink);font:inherit;font-size:14px;min-height:44px}
 .nmodes button[aria-pressed="true"]{background:var(--sea);color:#fff}
+.ffrow{text-align:left;white-space:normal;padding:10px 12px}
 .nnlist{display:grid;gap:8px}.nnrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;background:var(--fill);border-radius:12px;padding:8px 10px}
 .nnrow .btn{padding:6px 10px;font-size:13px}
 </style>
@@ -1742,7 +1743,7 @@ const reset=()=>{st.shown=PAGE};
 document.addEventListener("click",e=>{
   const a=e.target.closest("[data-add]");if(a){e.preventDefault();openSheet(a.dataset.add);return}
   const us=e.target.closest("[data-unsave]");if(us){const c=(plan.custom||[]).find(x=>x.id===us.dataset.unsave);if(c){c.saved=false;if(!inPlan(c.id).length)plan.custom=plan.custom.filter(x=>x!==c)}saveSoon();toast("내 장소에서 뺐어요");render();return}
-  const mp=e.target.closest("#myAdd");if(mp){if(window.openFinder)window.openFinder("stop");else toast("구글 지도가 준비되면 쓸 수 있어요");return}
+  const mp=e.target.closest("#myAdd");if(mp){if(window.openFinder)window.openFinder("stop");else freeFinder();return}
   const t=e.target.closest("[data-age],[data-cat],[data-area],[data-feat],[data-fav]");if(!t)return;
   if(t.dataset.age){st.age=t.dataset.age;reset();render();return}
   if(t.dataset.cat){st.cat=t.dataset.cat;reset()}
@@ -2117,6 +2118,58 @@ window.backLayer=backLayer;
   });
 })();
 
+
+/* ---------- 내 장소 추가 (무료판): 구글 키 없이 — 가이드 안 검색 · 구글맵 링크 좌표 · 오픈스트리트맵 검색 · 지금 위치 ---------- */
+const freeFinder=(()=>{
+  const ff=t=>{let m=t.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/)||t.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)||t.match(/[?&](?:query|q|ll|destination|center)=(-?\d+\.\d+)(?:,|%2C)(-?\d+\.\d+)/i)||t.match(/^\s*(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{2,3}\.\d{3,})\s*$/);return m?[+m[1],+m[2]]:null};
+  const nameOf=t=>{let q=t.replace(/https?:\/\/\S+/g," ").replace(/-?\d+\.\d+\s*,\s*-?\d+\.\d+/g," ").replace(/\s+/g," ").trim();const m=t.match(/\/maps\/place\/([^/@?]+)/);if(!q&&m){try{q=decodeURIComponent(m[1].replace(/\+/g," "))}catch(e){q=m[1]}}return q.slice(0,80)};
+  async function expand(u){const T=(pr,ms)=>Promise.race([pr,new Promise((_,r)=>setTimeout(()=>r(0),ms))]);
+    const tries=[async()=>{const r=await fetch("https://api.allorigins.win/get?url="+encodeURIComponent(u));const j=await r.json();return ((j.status&&j.status.url)||"")+" "+(j.contents||"").slice(0,300000)},
+      async()=>{const r=await fetch("https://corsproxy.io/?url="+encodeURIComponent(u));return r.url+" "+(await r.text()).slice(0,300000)}];
+    for(const t of tries){try{let x=await T(t(),9000);if(!x||!/google\./.test(x))continue;x=x.replace(/\\u003d/g,"=").replace(/\\u0026/g,"&").replace(/&amp;/g,"&");try{x=decodeURIComponent(x)}catch(e){}return x}catch(e){}}return ""}
+  let picks=[];
+  const row=(i,name,sub,tag)=>`<button type="button" class="btn ffrow" data-ffpick="${i}"><b>${esc(name)}</b>${tag?` <span class="lv lv-추천" style="padding:0 6px">${esc(tag)}</span>`:""}${sub?`<div class="meta">${esc(sub)}</div>`:""}</button>`;
+  function show(html){const r=$("ffRes");if(r)r.innerHTML=html}
+  function render(){show(picks.length?picks.map((p,i)=>row(i,p.name,p.sub,p.tag)).join(""):`<div class="meta">찾지 못했어요. 일본어 이름으로 바꾸거나, 구글맵에서 '공유 → 링크 복사'한 걸 붙여넣어 보세요.</div>`)}
+  async function go(){
+    const t=($("ffIn").value||"").trim();if(!t)return;picks=[];show(`<div class="meta">찾는 중…</div>`);
+    const q=nameOf(t),ql=q.toLowerCase();
+    if(q.length>=2)D.forEach(d=>{if(picks.length<5&&(d.name+" "+(d.jn||"")+" "+(d.kr||"")).toLowerCase().includes(ql))picks.push({guide:d.id,name:d.name,sub:d.addr,tag:"가이드에 있음"})});
+    let c=ff(t),nm=q;
+    const sh=t.match(/https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps)\/\S+/);
+    if(!c&&sh){show(`<div class="meta">짧은 링크를 여는 중…</div>`);const full=await expand(sh[0]);
+      if(full){c=ff(full);const pm=full.match(/\/maps\/place\/([^/@?]+)/)||full.match(/property="og:title"\s+content="([^"·]+)/);if(pm&&!nm)nm=pm[1].replace(/\+/g," ").trim()}}
+    if(c){picks.unshift({lat:c[0],lng:c[1],name:nm||"지정한 위치",sub:`${c[0].toFixed(5)}, ${c[1].toFixed(5)}`,tag:"링크 위치"});render();return}
+    if(sh&&!nm){show(`<div class="meta">짧은 링크를 열지 못했어요. 구글맵에서 가게 이름을 복사해 붙여넣어 주세요.</div>`);return}
+    if(q){try{const r=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&countrycodes=jp&accept-language=ko,ja&viewbox=129.9,33.95,130.85,33.25&bounded=1&q="+encodeURIComponent(q));
+      (await r.json()).forEach(x=>picks.push({lat:+x.lat,lng:+x.lon,name:(x.name||x.display_name.split(",")[0]).trim(),sub:x.display_name.split(",").slice(0,4).join(",")}))}catch(e){}}
+    render();
+  }
+  function save(p){
+    if(p.guide){$("iosheet").hidden=true;openSheet(p.guide);return}
+    const id="c_"+p.lat.toFixed(5)+"_"+p.lng.toFixed(5);
+    addCustom({id,name:p.name,lat:+p.lat.toFixed(5),lng:+p.lng.toFixed(5),addr:p.sub&&!/^-?\d/.test(p.sub)?p.sub:""});changed();
+    $("iosheet").hidden=true;toast(`📌 ${p.name} · 내 장소에 저장했어요`);try{openSheet(id)}catch(e){}
+  }
+  function open(){
+    ioSheet(`<h3 style="margin:0 0 6px">＋ 내 장소 추가</h3>
+      <div class="meta" style="margin-bottom:8px">구글맵 링크(공유 → 링크 복사)나 가게 이름을 넣어 주세요</div>
+      <div style="display:flex;gap:6px"><input id="ffIn" type="search" placeholder="링크 또는 이름 (일본어 이름이 더 잘 찾아져요)" style="flex:1;min-width:0;font:inherit;padding:10px;border:0;border-radius:10px;background:var(--fill);color:var(--ink)"><button class="btn primary" type="button" id="ffGo">찾기</button></div>
+      <button class="btn" type="button" id="ffHere" style="width:100%;margin-top:8px">📍 지금 내 위치를 이 이름으로 저장</button>
+      <div id="ffRes" style="display:grid;gap:6px;margin-top:10px"></div>
+      <div class="meta" style="margin-top:8px;font-size:11px">이름 검색: © OpenStreetMap 기여자</div>`);
+    const i=$("ffIn");setTimeout(()=>i.focus(),50);i.addEventListener("keydown",e=>{if(e.key==="Enter")go()});
+  }
+  $("iosheetIn").addEventListener("click",e=>{
+    if(e.target.closest("#ffGo")){go();return}
+    const pk=e.target.closest("[data-ffpick]");if(pk){const p=picks[+pk.dataset.ffpick];if(p)save(p);return}
+    if(e.target.closest("#ffHere")){const n=nameOf(($("ffIn").value||"").trim());if(!n){toast("먼저 장소 이름을 적어 주세요");return}
+      if(!("geolocation" in navigator)){toast("이 기기에서는 위치를 쓸 수 없어요");return}
+      navigator.geolocation.getCurrentPosition(p=>save({lat:p.coords.latitude,lng:p.coords.longitude,name:n,sub:""}),()=>toast("위치를 가져오지 못했어요 · 위치 권한을 확인해 주세요"),{enableHighAccuracy:true,timeout:15000})}
+  });
+  return open;
+})();
+window.freeFinder=freeFinder;
 /* ---------- 📍 근처 알림: 앱을 켜 둔 동안 내 장소 100m 안에 들어오면 알림 (+ 화면 켜 둠) ---------- */
 const nearWatch=(()=>{
   const KEY="fk_nearOn",R=0.1,RESET=0.3,AGAIN=2*3600e3;   // 100m 안에서 알림 · 300m 밖으로 나갔다 오고 2시간 지나야 같은 곳 다시
@@ -3388,7 +3441,7 @@ $("qaddIn").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.isComposing){e
 $("qaddRes").addEventListener("mousedown",e=>e.preventDefault());   // 누르는 동안 검색창 포커스 유지
 $("qaddRes").addEventListener("click",e=>{const day=plan.days[cur];if(!day)return;
   const nw=e.target.closest("[data-qnew]");if(nw){const q=$("qaddIn").value.trim();$("qaddIn").value="";$("qaddIn").blur();
-    if(window.openFinder){window.openFinder("stop");const ai=document.getElementById("apIn");if(ai&&q){ai.value=q;const g=document.getElementById("apGo");g&&g.click()}}else toast("구글 지도를 불러오는 중이에요 · 잠시 후 다시 눌러 주세요");return}
+    if(window.openFinder){window.openFinder("stop");const ai=document.getElementById("apIn");if(ai&&q){ai.value=q;const g=document.getElementById("apGo");g&&g.click()}}else{freeFinder();const ai=$("ffIn");if(ai&&q){ai.value=q;$("ffGo").click()}}return}
   const a=e.target.closest("[data-qa]"),h=e.target.closest("[data-qh]");if(!a&&!h)return;
   let st;if(a){const d=BYID[a.dataset.qa];if(!d)return;st={id:d.id,memo:""}}else{const H=plan.hold||[];st=H.splice(+h.dataset.qh,1)[0];if(!st)return}
   const d=BYID[st.id],pos=day.stops.length;day.stops.push(st);
